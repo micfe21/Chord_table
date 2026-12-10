@@ -1,1 +1,447 @@
 
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Dual Manual Piano</title>
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #121417; color: #e8eaed; font-family: system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+.app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding: 2px; gap: 2px; }
+.toolbar { display: flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 2px 4px; background: #1c2026; border: 1px solid #343a43; border-radius: 5px; flex-wrap: wrap; }
+.spacer { flex: 1; }
+button, select { padding: 3px 6px; border: 1px solid #49515d; border-radius: 4px; background: #12171d; color: #eee; font: 600 10px system-ui, sans-serif; cursor: pointer; }
+button:disabled { opacity: 0.6; }
+#pianoButton { background: #69501a; }
+#bleButton { background: #0869a8; }
+#bleButton.connected { background: #287334; }
+#panicButton { background: #ae2727; }
+#chordModeButton { background: #3a3f47; }
+#chordModeButton.on { background: #b8860b; color: #111; }
+#settings { position: absolute; top: 35px; right: 5px; width: 320px; z-index: 100; padding: 8px; background: #1c2026; border: 1px solid #49515d; border-radius: 6px; box-shadow: 0 10px 30px rgba(0,0,0,0.8); }
+#settings[hidden] { display: none; }
+.settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.settings-row + .settings-row { margin-top: 6px; padding-top: 6px; border-top: 1px solid #343a43; }
+label { white-space: nowrap; font-size: 10px; color: #b0bac7; }
+input[type="range"] { width: 70px; vertical-align: middle; accent-color: #ffcc4d; }
+#midiOutput { max-width: 150px; }
+.manual { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 2px; background: #1c2026; border: 1px solid #343a43; border-radius: 5px; }
+.manual-header { display: flex; align-items: center; gap: 5px; min-height: 18px; flex-shrink: 0; padding: 0 2px; margin-bottom: 2px; cursor: grab; }
+.manual-header:active { cursor: grabbing; }
+.manual-title { margin-right: auto; color: #b3bcc8; font-size: 10px; font-weight: 800; letter-spacing: 0.5px; }
+.manual-header label { font-size: 9px; color: #8892a0; }
+.manual-header select { padding: 1px 2px; font-size: 9px; border-radius: 3px; cursor: pointer; }
+.keyboard-scroll { overflow-x: auto; overflow-y: hidden; display: flex; flex: 1; min-height: 0; -webkit-overflow-scrolling: touch; }
+.keyboard-scroll::-webkit-scrollbar { height: 8px; }
+.keyboard-scroll::-webkit-scrollbar-track { background: #121417; border-radius: 4px; }
+.keyboard-scroll::-webkit-scrollbar-thumb { background: #49515d; border-radius: 4px; }
+.keyboard { position: relative; display: flex; min-width: max-content; height: 100%; }
+.key { touch-action: none; }
+.white-key { position: relative; flex: 0 0 48px; width: 48px; background: linear-gradient(#fff, #e0e0e0); border-right: 1px solid #999; border-bottom: 4px solid #aaa; border-radius: 0 0 3px 3px; }
+.black-key { position: absolute; top: 0; height: 62%; z-index: 2; background: linear-gradient(#333, #000); border-bottom: 3px solid #000; border-radius: 0 0 3px 3px; box-shadow: 0 3px 4px #000a; }
+.key.active { background: linear-gradient(#ffe8a5, #ffb300); border-bottom-color: #c99521; }
+.key-label { position: absolute; bottom: 3px; left: 4px; color: #888; font-size: 8px; pointer-events: none; }
+.manual.chord-mode .keyboard { min-width: 100%; width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; }
+.manual.chord-mode .keyboard-scroll { overflow: hidden; }
+.pad { display: flex; align-items: center; justify-content: center; font: 700 16px system-ui, sans-serif; color: #eee; background: #232a32; border: 1px solid #343a43; border-radius: 6px; margin: 2px; text-align: center; cursor: pointer; line-height: 1.1; padding: 4px; word-break: break-word; min-height: 48px; }
+.pad.active { background: #ffb300; color: #111; border-color: #c99521; }
+.pad.blank { background: #171b20; border-color: #22272e; color: #444; cursor: default; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="toolbar">
+    <button id="pianoButton">Load Online Piano</button>
+    <button id="chordModeButton">Chord Mode</button>
+    <div class="spacer"></div>
+    <button id="bleButton">BLE Connect</button>
+    <button id="panicButton">Panic</button>
+    <button id="settingsButton" aria-expanded="false">Settings</button>
+  </header>
+  <div id="settings" hidden>
+    <div class="settings-row">
+      <label>Master <input id="masterVolume" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+      <label><input id="localSound" type="checkbox" checked> Local Sound</label>
+    </div>
+    <div class="settings-row">
+      <label>Key
+        <select id="songKey">
+          <option value="0">C</option><option value="1">C#/Db</option><option value="2">D</option>
+          <option value="3">Eb</option><option value="4">E</option><option value="5">F</option>
+          <option value="6">F#/Gb</option><option value="7">G</option><option value="8">Ab</option>
+          <option value="9">A</option><option value="10">Bb</option><option value="11">B</option>
+        </select>
+      </label>
+      <label>Mode
+        <select id="songMode"><option value="major" selected>Major</option><option value="minor">Minor</option></select>
+      </label>
+    </div>
+    <div class="settings-row">
+      <button id="usbButton">USB MIDI</button>
+      <select id="midiOutput"><option value="">No USB MIDI output</option></select>
+    </div>
+    <div class="settings-row"><label>Upper Vol <input id="upperVolume" type="range" min="0" max="2" step="0.05" value="1"><span id="upperValue">100%</span></label></div>
+    <div class="settings-row"><label>Lower Vol <input id="lowerVolume" type="range" min="0" max="2" step="0.05" value="1.5"><span id="lowerValue">150%</span></label></div>
+    <div class="settings-row"><button id="testButton" style="width: 100%;">Test MIDI: C4 / Ch 1</button></div>
+  </div>
+    <section class="manual" id="upperManual">
+    <div class="manual-header">
+      <div class="manual-title">UPPER (Drag to Scroll)</div>
+      <label>Oct <select class="octave"></select></label>
+      <label>Ch <select class="channel"></select></label>
+      <label>Keys <select class="keyCount">
+        <option value="25">25</option><option value="37">37</option>
+        <option value="49">49</option><option value="61">61</option>
+      </select></label>
+    </div>
+    <div class="keyboard-scroll"><div class="keyboard"></div></div>
+  </section>
+  <section class="manual" id="lowerManual">
+    <div class="manual-header">
+      <div class="manual-title">LOWER (Drag to Scroll)</div>
+      <label>Oct <select class="octave"></select></label>
+      <label>Ch <select class="channel"></select></label>
+      <label>Keys <select class="keyCount">
+        <option value="25">25</option><option value="37">37</option>
+        <option value="49">49</option><option value="61">61</option>
+      </select></label>
+    </div>
+    <div class="keyboard-scroll"><div class="keyboard"></div></div>
+  </section>
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const log = console.log;
+const liveStops = new Set();
+const manuals = [
+  { root: $("upperManual"), octave: 1, channel: 1, keyCount: 37, volume: 1,   bus: null },
+  { root: $("lowerManual"), octave: 0, channel: 0, keyCount: 37, volume: 1.5, bus: null }
+];
+$("settingsButton").addEventListener("click", () => {
+  const p = $("settings"); p.hidden = !p.hidden;
+  $("settingsButton").textContent = p.hidden ? "Settings" : "Close";
+});
+let audioContext = null, masterGain = null, compressor = null, pianoPlayers = null, pianoLoading = false;
+function initAudio() {
+  if (!audioContext) {
+    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioContext.createGain();
+    masterGain.gain.value = Number($("masterVolume").value);
+    compressor = audioContext.createDynamicsCompressor();
+    compressor.threshold.value = -10; compressor.knee.value = 12; compressor.ratio.value = 6;
+    masterGain.connect(compressor); compressor.connect(audioContext.destination);
+    manuals.forEach(m => { m.bus = audioContext.createGain(); m.bus.gain.value = m.volume; m.bus.connect(masterGain); });
+  }
+  if (audioContext.state === "suspended") audioContext.resume().catch(e => log(e.message));
+}
+$("masterVolume").addEventListener("input", e => { if (masterGain) masterGain.gain.setTargetAtTime(Number(e.target.value), audioContext.currentTime, 0.02); });
+[["upperVolume","upperValue",0],["lowerVolume","lowerValue",1]].forEach(([s,v,i]) => {
+  $(s).addEventListener("input", e => {
+    const vol = Number(e.target.value); manuals[i].volume = vol;
+    $(v).textContent = Math.round(vol*100) + "%";
+    if (manuals[i].bus) manuals[i].bus.gain.setTargetAtTime(vol, audioContext.currentTime, 0.02);
+  });
+});
+function loadPianoLibrary() {
+  if (window.Soundfont) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.jsdelivr.net/npm/soundfont-player@0.12.0/dist/soundfont-player.js";
+    script.onload = () => window.Soundfont ? resolve() : reject(new Error("Init failed"));
+    script.onerror = () => { script.remove(); reject(new Error("Download failed")); };
+    document.head.appendChild(script);
+  });
+}
+$("pianoButton").addEventListener("click", async () => {
+  initAudio();
+  if (pianoLoading) return;
+  if (pianoPlayers) { alert("Online Grand Piano already loaded."); return; }
+  pianoLoading = true; $("pianoButton").disabled = true; $("pianoButton").textContent = "Loading...";
+  try {
+    await loadPianoLibrary();
+    pianoPlayers = await Promise.all(manuals.map(m => Soundfont.instrument(audioContext, "acoustic_grand_piano", { soundfont: "MusyngKite", format: "mp3", destination: m.bus, release: 0.35 })));
+    $("pianoButton").textContent = "Piano Ready";
+  } catch (e) { $("pianoButton").textContent = "Retry Piano"; log("Piano failed: " + e.message); }
+  finally { pianoLoading = false; $("pianoButton").disabled = false; }
+});
+function createVoice(note, mi) {
+  if (!$("localSound").checked) return null;
+  initAudio();
+  if (pianoPlayers) {
+    const voice = pianoPlayers[mi].play(note, audioContext.currentTime, { gain: 0.45 });
+    let stopped = false;
+    const stop = () => { if (stopped) return; stopped = true; try { voice.stop(); } catch (e) {} };
+    return stop;
+  }
+  const now = audioContext.currentTime, freq = 440 * Math.pow(2, (note - 69) / 12);
+  const o1 = audioContext.createOscillator(), o2 = audioContext.createOscillator(), o3 = audioContext.createOscillator();
+  const g = audioContext.createGain(), f = audioContext.createBiquadFilter();
+  o1.type="triangle"; o2.type="sine"; o3.type="sawtooth";
+  o1.frequency.value=freq; o2.frequency.value=freq; o3.frequency.value=freq*2;
+  f.type="lowpass"; f.frequency.setValueAtTime(freq*5, now); f.frequency.exponentialRampToValueAtTime(freq*1.5, now+1.5);
+  g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.4, now+0.01); g.gain.exponentialRampToValueAtTime(0.05, now+2.0);
+  o1.connect(f); o2.connect(f); o3.connect(f); f.connect(g); g.connect(manuals[mi].bus);
+  o1.start(now); o2.start(now); o3.start(now);
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return; stopped = true;
+    const t = audioContext.currentTime;
+    g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t+0.2);
+    try { o1.stop(t+0.25); o2.stop(t+0.25); o3.stop(t+0.25); } catch (e) {}
+    o1.onended = () => { try { o1.disconnect(); o2.disconnect(); o3.disconnect(); f.disconnect(); g.disconnect(); } catch (e) {} };
+  };
+  return stop;
+}
+  let midiAccess = null, selectedOutput = null;
+const BLE_SERVICE = "03b80e5a-ede8-4b33-a751-6ce34ec4c700";
+const BLE_CHARACTERISTIC = "7772e5db-3868-4112-a1a9-f2669d106bf3";
+let bleDevice = null, bleCharacteristic = null, bleConnecting = false, bleQueue = Promise.resolve();
+function sendMidi(status, d1, d2) {
+  if (selectedOutput) { try { selectedOutput.send([status, d1, d2]); } catch (e) { log("USB MIDI error: " + e.message); } }
+  const ch = bleCharacteristic; if (!ch) return;
+  bleQueue = bleQueue.then(async () => {
+    if (ch !== bleCharacteristic) return;
+    const ts = Math.floor(performance.now()) & 0x1fff;
+    const p = new Uint8Array([0x80 | ((ts>>7)&0x3f), 0x80 | (ts&0x7f), status, d1, d2]);
+    if (ch.properties.writeWithoutResponse) await ch.writeValueWithoutResponse(p); else await ch.writeValue(p);
+  }).catch(e => log("BLE write error: " + e.message));
+}
+function updatePorts() {
+  const prev = $("midiOutput").value;
+  $("midiOutput").replaceChildren(new Option("No USB MIDI output", ""));
+  for (const o of midiAccess.outputs.values()) $("midiOutput").add(new Option(o.name || o.id, o.id));
+  $("midiOutput").value = midiAccess.outputs.has(prev) ? prev : "";
+  selectedOutput = midiAccess.outputs.get($("midiOutput").value) || null;
+}
+$("usbButton").addEventListener("click", async () => {
+  initAudio();
+  if (!navigator.requestMIDIAccess) return alert("Web MIDI unavailable.");
+  try { midiAccess = await navigator.requestMIDIAccess({ sysex:false }); updatePorts(); midiAccess.onstatechange = updatePorts; }
+  catch (e) { alert("USB MIDI error: " + e.message); }
+});
+$("midiOutput").addEventListener("change", () => { panic(); selectedOutput = midiAccess?.outputs.get($("midiOutput").value) || null; });
+$("bleButton").addEventListener("click", async () => {
+  initAudio();
+  if (bleConnecting) return;
+  if (bleCharacteristic) { panic(); await bleQueue; if (bleDevice?.gatt.connected) bleDevice.gatt.disconnect(); return; }
+  if (!navigator.bluetooth) return alert("Web Bluetooth unavailable.");
+  bleConnecting = true;
+  try {
+    bleDevice = await navigator.bluetooth.requestDevice({ acceptAllDevices:true, optionalServices:[BLE_SERVICE] });
+    bleDevice.addEventListener("gattserverdisconnected", () => { bleCharacteristic = null; $("bleButton").textContent = "BLE Connect"; $("bleButton").classList.remove("connected"); panic(); });
+    const server = await bleDevice.gatt.connect();
+    const service = await server.getPrimaryService(BLE_SERVICE);
+    const characteristic = await service.getCharacteristic(BLE_CHARACTERISTIC);
+    bleCharacteristic = characteristic;
+    if (characteristic.properties.notify) await characteristic.startNotifications();
+    $("bleButton").textContent = "BLE Connected"; $("bleButton").classList.add("connected");
+  } catch (e) {
+    bleCharacteristic = null; if (bleDevice?.gatt.connected) bleDevice.gatt.disconnect(); alert("BLE Error: " + e.message);
+  } finally { bleConnecting = false; }
+});
+const activeNotes = new Map(), activePointers = new Map(), midiCounts = new Map(), chordPointers = new Map();
+function startNote(pid, key, mi) {
+  const m = manuals[mi], note = 48 + 12*m.octave + Number(key.dataset.semitone), ch = m.channel, mk = ch+":"+note;
+  const c = midiCounts.get(mk) || 0; midiCounts.set(mk, c+1);
+  if (c === 0) sendMidi(0x90|ch, note, 100);
+  key.dataset.held = Number(key.dataset.held||0)+1; key.classList.add("active");
+  let stop = null; try { stop = createVoice(note, mi); } catch (e) {}
+  if (stop) liveStops.add(stop);
+  activeNotes.set(pid, { note, channel: ch, midiKey: mk, key, stop });
+}
+function stopNote(pid) {
+  const h = activeNotes.get(pid); if (!h) return;
+  activeNotes.delete(pid);
+  if (h.stop) { h.stop(); liveStops.delete(h.stop); }
+  const c = (midiCounts.get(h.midiKey)||1)-1;
+  if (c > 0) midiCounts.set(h.midiKey, c);
+  else { midiCounts.delete(h.midiKey); sendMidi(0x80|h.channel, h.note, 0); }
+  h.key.dataset.held = Math.max(0, Number(h.key.dataset.held||1)-1);
+  if (Number(h.key.dataset.held) === 0) h.key.classList.remove("active");
+}
+let chordMode = false, chordPalette = [];
+function buildChordPalette() {
+  const keyPc = Number($("songKey")?.value ?? 0), mode = $("songMode")?.value ?? "major";
+  const rootBase = 12 * (3 + 1) + keyPc;
+  const out = [];
+  if (mode === "minor") {
+    const sc = [0,2,3,5,7,8,10];
+    const deg = d => { const i = d % 7; return rootBase + sc[i] + 12*Math.floor(i/7); };
+    const i = deg(0), iv = deg(3), V = deg(4), VI = deg(5), III = deg(2), VII = deg(6), ii = deg(1);
+    out.push({ label: "i",   notes: [i, i+3, i+7] });
+    out.push({ label: "iv",  notes: [iv, iv+3, iv+7] });
+    out.push({ label: "V",   notes: [V, V+4, V+7] });
+    out.push({ label: "VI",  notes: [VI, VI+4, VI+7] });
+    out.push({ label: "III", notes: [III, III+4, III+7] });
+    out.push({ label: "VII", notes: [VII, VII+4, VII+7] });
+    out.push({ label: "ii°", notes: [ii, ii+3, ii+6] });
+  } else {
+    const sc = [0,2,4,5,7,9,11];
+    const deg = d => { const i = d % 7; return rootBase + sc[i] + 12*Math.floor(i/7); };
+    const I = deg(0), IV = deg(3), V = deg(4), vi = deg(5), ii = deg(1), iii = deg(2), vii = deg(6);
+    out.push({ label: "I",    notes: [I, I+4, I+7] });
+    out.push({ label: "IV",   notes: [IV, IV+4, IV+7] });
+    out.push({ label: "V",    notes: [V, V+4, V+7] });
+    out.push({ label: "vi",   notes: [vi, vi+3, vi+7] });
+    out.push({ label: "ii",   notes: [ii, ii+3, ii+7] });
+    out.push({ label: "iii",  notes: [iii, iii+3, iii+7] });
+    out.push({ label: "vii°", notes: [vii, vii+3, vii+6] });
+  }
+  return out;
+}
+function renderChordPads(manual) {
+  const kb = manual.root.querySelector(".keyboard"), scroll = manual.root.querySelector(".keyboard-scroll");
+  kb.innerHTML = ""; scroll.scrollLeft = 0; chordPalette = buildChordPalette();
+  chordPalette.forEach((entry, i) => {
+    const pad = document.createElement("div"); pad.className = "pad"; pad.textContent = entry.label; pad.dataset.chordIndex = i; kb.appendChild(pad);
+  });
+}
+function startChord(pad, pid, mi) {
+  const entry = chordPalette[Number(pad.dataset.chordIndex)]; if (!entry) return;
+  const ch = manuals[mi].channel, stops = [];
+  for (const n of entry.notes) {
+    const mk = ch+":"+n, c = midiCounts.get(mk)||0; midiCounts.set(mk, c+1);
+    if (c === 0) sendMidi(0x90|ch, n, 100);
+    try { const s = createVoice(n, mi); if (s) { liveStops.add(s); stops.push(s); } } catch (e) {}
+  }
+  pad.classList.add("active");
+  chordPointers.set(pid, { notes: entry.notes.slice(), channel: ch, pad, stops });
+}
+function stopChord(pid) {
+  const h = chordPointers.get(pid); if (!h) return;
+  chordPointers.delete(pid); h.pad.classList.remove("active");
+  for (const s of h.stops) { try { s(); } catch (e) {} liveStops.delete(s); }
+  for (const n of h.notes) {
+    const mk = h.channel+":"+n, c = (midiCounts.get(mk)||1)-1;
+    if (c > 0) midiCounts.set(mk, c); else { midiCounts.delete(mk); sendMidi(0x80|h.channel, n, 0); }
+  }
+}
+function refreshChordMode() {
+  const lower = manuals[1];
+  if (chordMode) { lower.root.classList.add("chord-mode"); renderChordPads(lower); }
+  else { lower.root.classList.remove("chord-mode"); buildKeyboard(lower); }
+}
+$("chordModeButton").addEventListener("click", () => {
+  panic(); chordMode = !chordMode;
+  $("chordModeButton").classList.toggle("on", chordMode);
+  $("chordModeButton").textContent = chordMode ? "Chord Mode ON" : "Chord Mode";
+  refreshChordMode();
+});
+$("songKey").addEventListener("change", () => { if (chordMode) { panic(); renderChordPads(manuals[1]); } });
+$("songMode").addEventListener("change", () => { if (chordMode) { panic(); renderChordPads(manuals[1]); } });
+  let testTimer = null, testRoute = null;
+function finishMidiTest() {
+  if (!testRoute) return; clearTimeout(testTimer);
+  const r = testRoute; testRoute = null;
+  if (r.output) { try { r.output.send([0x80,60,0]); } catch (e) {} }
+  if (r.characteristic && r.characteristic === bleCharacteristic) { const s = selectedOutput; selectedOutput = null; sendMidi(0x80,60,0); selectedOutput = s; }
+}
+$("testButton").addEventListener("click", () => {
+  if (!bleCharacteristic && !selectedOutput) return alert("Connect MIDI first.");
+  if (activeNotes.size > 0 || chordPointers.size > 0 || testRoute) return;
+  testRoute = { output: selectedOutput, characteristic: bleCharacteristic };
+  sendMidi(0x90, 60, 100); testTimer = setTimeout(finishMidiTest, 700);
+});
+function panic() {
+  finishMidiTest();
+  for (const id of [...chordPointers.keys()]) stopChord(id);
+  for (const id of [...activeNotes.keys()]) stopNote(id);
+  activePointers.clear();
+  for (const s of [...liveStops]) { try { s(); } catch (e) {} }
+  liveStops.clear();
+  midiCounts.clear();
+  for (let c=0; c<16; c++) { sendMidi(0xb0|c, 64, 0); sendMidi(0xb0|c, 123, 0); sendMidi(0xb0|c, 120, 0); }
+}
+$("panicButton").addEventListener("click", panic);
+$("localSound").addEventListener("change", () => { for (const h of activeNotes.values()) { if (h.stop) { h.stop(); h.stop = null; } } });
+window.addEventListener("blur", () => { if (activeNotes.size || chordPointers.size || testRoute) panic(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && (activeNotes.size || chordPointers.size || testRoute)) panic(); });
+const BLACK_NOTES = [1,3,6,8,10], WHITE_KEY_WIDTH = 48;
+function updateLabels(manual) {
+  const kb = manual.root.querySelector(".keyboard");
+  for (const key of kb.querySelectorAll(".white-key")) {
+    const note = 48 + 12*manual.octave + Number(key.dataset.semitone);
+    key.firstChild.textContent = note % 12 === 0 ? "C" + (Math.floor(note/12)-1) : "";
+  }
+}
+function buildKeyboard(manual) {
+  const kb = manual.root.querySelector(".keyboard"); kb.innerHTML = "";
+  for (let s=0; s<manual.keyCount; s++) {
+    const isBlack = BLACK_NOTES.includes(s%12);
+    const key = document.createElement("div");
+    key.className = "key " + (isBlack ? "black-key" : "white-key");
+    key.dataset.semitone = s;
+    if (!isBlack) { const label = document.createElement("span"); label.className = "key-label"; key.appendChild(label); }
+    kb.appendChild(key);
+  }
+  let w = 0;
+  for (const key of kb.children) {
+    if (key.classList.contains("white-key")) w++;
+    else { key.style.left = ((w-0.325)*WHITE_KEY_WIDTH)+"px"; key.style.width = (WHITE_KEY_WIDTH*0.65)+"px"; }
+  }
+  updateLabels(manual);
+}
+manuals.forEach((manual, mi) => {
+  const scrollContainer = manual.root.querySelector(".keyboard-scroll");
+  const keyboard = manual.root.querySelector(".keyboard");
+  const header = manual.root.querySelector(".manual-header");
+  const octaveSelect = manual.root.querySelector(".octave");
+  const channelSelect = manual.root.querySelector(".channel");
+  const keyCountSelect = manual.root.querySelector(".keyCount");
+  for (let o=-2; o<=2; o++) octaveSelect.add(new Option(o>0 ? "+"+o : String(o), o));
+  octaveSelect.value = manual.octave;
+  for (let c=0; c<16; c++) channelSelect.add(new Option(c+1, c));
+  channelSelect.value = manual.channel;
+  keyCountSelect.value = manual.keyCount;
+  buildKeyboard(manual);
+  keyCountSelect.addEventListener("change", () => { panic(); manual.keyCount = Number(keyCountSelect.value); if (mi === 1 && chordMode) renderChordPads(manual); else buildKeyboard(manual); });
+  octaveSelect.addEventListener("change", () => { panic(); manual.octave = Number(octaveSelect.value); if (mi === 1 && chordMode) renderChordPads(manual); else updateLabels(manual); });
+  channelSelect.addEventListener("change", () => { panic(); manual.channel = Number(channelSelect.value); });
+  keyboard.addEventListener("contextmenu", e => e.preventDefault());
+  let drag = false, sx = 0, ss = 0;
+  header.addEventListener("pointerdown", e => {
+    if (e.target.closest("select") || e.target.closest("button")) return;
+    if (mi === 1 && chordMode) return;
+    drag = true; sx = e.clientX; ss = scrollContainer.scrollLeft; header.setPointerCapture(e.pointerId);
+  });
+  header.addEventListener("pointermove", e => { if (!drag) return; e.preventDefault(); scrollContainer.scrollLeft = ss - (e.clientX - sx); });
+  const endDrag = e => { if (!drag) return; drag = false; header.releasePointerCapture(e.pointerId); };
+  header.addEventListener("pointerup", endDrag);
+  header.addEventListener("pointercancel", endDrag);
+  function movePointer(event) {
+    if (mi === 1 && chordMode) {
+      const t = document.elementFromPoint(event.clientX, event.clientY)?.closest(".pad");
+      const pad = t && keyboard.contains(t) ? t : null;
+      if (activePointers.get(event.pointerId) === pad) return;
+      stopChord(event.pointerId); activePointers.set(event.pointerId, pad);
+      if (pad) startChord(pad, event.pointerId, mi);
+      return;
+    }
+    const t = document.elementFromPoint(event.clientX, event.clientY)?.closest(".key");
+    const key = t && keyboard.contains(t) ? t : null;
+    if (activePointers.get(event.pointerId) === key) return;
+    stopNote(event.pointerId); activePointers.set(event.pointerId, key);
+    if (key) startNote(event.pointerId, key, mi);
+  }
+  keyboard.addEventListener("pointerdown", event => {
+    event.preventDefault(); initAudio();
+    keyboard.setPointerCapture(event.pointerId);
+    activePointers.set(event.pointerId, null);
+    movePointer(event);
+  }, { passive: false });
+  keyboard.addEventListener("pointermove", event => {
+    if (!activePointers.has(event.pointerId)) return;
+    event.preventDefault(); movePointer(event);
+  }, { passive: false });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(evt => {
+    keyboard.addEventListener(evt, event => {
+      stopChord(event.pointerId); stopNote(event.pointerId); activePointers.delete(event.pointerId);
+    });
+  });
+});
+</script>
+</body>
+</html>
